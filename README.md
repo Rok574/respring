@@ -3,7 +3,7 @@
 Respring your iPhone from Safari. A pure web page that pressures iOS hard enough
 that the renderer / WindowServer gives out and SpringBoard restarts.
 
-> **Original author:** [neonmodder123](https://github.com/neonmodder123) — idea, the
+> **Original author:** [neonmodder123](https://github.com/neonmodder123) idea, the
 > throw-fast allocation trick, and the original single-iframe build.
 > Licensed under the [MIT License](https://opensource.org/license/mit/).
 > **Modifying without credit is a violation of the license.**
@@ -15,7 +15,7 @@ that the renderer / WindowServer gives out and SpringBoard restarts.
 | File | What it does |
 |---|---|
 | `index.html` | **Recommended.** Shows a **Start** button. Nothing runs until you tap it. Includes a 15 s cooldown so a post-crash reload can't loop. |
-| `autostart.html` | Fires the churn **immediately on page load**. Faster, but if Safari reloads the tab after the crash it will re-trigger — only use it if you're watching the tab. |
+| `autostart.html` | Fires the churn **immediately on page load**. Faster, but if Safari reloads the tab after the crash it will re-trigger  only use it if you're watching the tab. |
 
 Both run the same core mechanism; they differ only in how the pool is kicked off.
 
