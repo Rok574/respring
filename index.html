@@ -76,25 +76,29 @@
 (function () {
   "use strict";
 
-  // ---- tuning ----
-  var POOL            = 6;    // how many churn contexts open concurrently
-  var ALLOC_MB        = 20;   // size of each throw-fast allocation
-  var ALLOCS_PER_TICK = 4;    // allocations per setInterval tick
-  var STAGGER_MS      = 10;   // gap between opening each context
+  // ---- proven core ----
+  var POOL            = 6;
+  var ALLOC_MB        = 20;
+  var ALLOCS_PER_TICK = 4;
+  var STAGGER_MS      = 10;
   var COOLDOWN_MS     = 15000;
+
+  // ---- winning extras ----
+  var WORKERS         = 4;
+  var WEBGL_COUNT     = 6;
+  var AUDIO_COUNT     = 0;   // keep 0 on iOS
 
   var KEY = "webrespring:ts";
   var pool   = document.getElementById("pool");
   var btn    = document.getElementById("start");
   var status = document.getElementById("status");
 
-  // Fresh load after a crash → cooldown is still warm → stay disarmed.
   var last = 0;
   try { last = Number(localStorage.getItem(KEY) || 0); } catch (e) {}
   if (last && (Date.now() - last) < COOLDOWN_MS) {
     btn.disabled = true;
     status.textContent = "Resprung " + Math.round((Date.now() - last) / 1000) +
-                         "s ago — wait " + Math.ceil((COOLDOWN_MS - (Date.now() - last)) / 1000) +
+                         "s ago. Wait " + Math.ceil((COOLDOWN_MS - (Date.now() - last)) / 1000) +
                          "s, or close the tab and reopen.";
     return;
   }
@@ -128,24 +132,99 @@ setInterval(() => {
     pool.appendChild(f);
   }
 
-  var armed = false;
+  function startWorkers() {
+    if (!WORKERS) return;
+    var src = [
+      "setInterval(function(){",
+      "  for (var k = 0; k < " + ALLOCS_PER_TICK + "; k++) {",
+      "    var x = new Uint8Array(1024 * 1024 * " + ALLOC_MB + ");",
+      "    try { crypto.getRandomValues(x); } catch (e) {}",
+      "  }",
+      "}, 0);"
+    ].join("\n");
+    var url;
+    try { url = URL.createObjectURL(new Blob([src], { type: "text/javascript" })); }
+    catch (e) { return; }
+    for (var i = 0; i < WORKERS; i++) {
+      try { new Worker(url); } catch (e) {}
+    }
+  }
 
-  btn.addEventListener("click", function () {
+  function startWebGLStorm(count) {
+    if (!count) return;
+    var items = [];
+    var vsSrc = 'attribute vec2 p;uniform float t;void main(){float c=cos(t),s=sin(t);gl_Position=vec4(p.x*c-p.y*s,p.x*s+p.y*c,0.0,1.0);}';
+    var fsSrc = 'precision mediump float;uniform float t;void main(){gl_FragColor=vec4(sin(t)*0.5+0.5,cos(t)*0.5+0.5,0.5,1.0);}';
+    for (var i = 0; i < count; i++) {
+      var canvas = document.createElement("canvas");
+      canvas.width = 128; canvas.height = 128;
+      canvas.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.01;pointer-events:none;";
+      document.body.appendChild(canvas);
+      var gl;
+      try { gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl"); } catch (e) { continue; }
+      if (!gl) continue;
+      try {
+        var vs = gl.createShader(gl.VERTEX_SHADER);
+        gl.shaderSource(vs, vsSrc); gl.compileShader(vs);
+        var fs = gl.createShader(gl.FRAGMENT_SHADER);
+        gl.shaderSource(fs, fsSrc); gl.compileShader(fs);
+        var prog = gl.createProgram();
+        gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+        gl.useProgram(prog);
+        var buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,0,1]), gl.STATIC_DRAW);
+        var loc = gl.getAttribLocation(prog, "p");
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        items.push({ gl: gl, tLoc: gl.getUniformLocation(prog, "t") });
+      } catch (e) {}
+    }
+    if (!items.length) return;
+    function frame(t) {
+      for (var i = 0; i < items.length; i++) {
+        try {
+          items[i].gl.uniform1f(items[i].tLoc, t * 0.001);
+          items[i].gl.drawArrays(items[i].gl.TRIANGLES, 0, 3);
+        } catch (e) {}
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function startAudioStorm(count) {
+    if (!count) return;
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    for (var i = 0; i < count; i++) {
+      try {
+        var ctx = new Ctx();
+        if (ctx.resume) { var p = ctx.resume(); if (p && p.catch) p.catch(function () {}); }
+      } catch (e) {}
+    }
+  }
+
+  var armed = false;
+  function fireEverything() {
     if (armed) return;
     armed = true;
     btn.disabled = true;
-    status.textContent = "Respringing…";
-
-    // Stamp BEFORE the crash, so a reload comes back locked.
+    status.textContent = "Respringing...";
     try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {}
 
-    spawn(true);
+    try { spawn(true); } catch (e) {}
     for (var i = 1; i < POOL; i++) {
       (function (idx) {
-        setTimeout(function () { spawn(false); }, idx * STAGGER_MS);
+        setTimeout(function () { try { spawn(false); } catch (e) {} }, idx * STAGGER_MS);
       })(i);
     }
-  });
+    try { startWorkers(); } catch (e) {}
+    try { startWebGLStorm(WEBGL_COUNT); } catch (e) {}
+    try { startAudioStorm(AUDIO_COUNT); } catch (e) {}
+  }
+
+  btn.addEventListener("click", fireEverything);
 })();
 </script>
 </body>
