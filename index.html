@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta property="og:title" content="Web Respringer">
+<meta property="og:description" content="Respring on the Web!">
+<title>Respring</title>
+<style>
+  html, body {
+    margin: 0; height: 100%;
+    background: #000; color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    overflow: hidden;
+  }
+  #loader {
+    position: fixed; inset: 0; z-index: 2;
+    display: flex; flex-direction: column;
+    justify-content: center; align-items: center;
+    text-align: center; padding: 24px;
+    text-shadow: 0 0 10px #000;
+  }
+  #loader a { color: #1ad2dc; }
+  .small { font-size: 12px; opacity: .65; }
+  #start {
+    margin: 28px 0 8px;
+    padding: 16px 44px;
+    font-size: 17px; font-weight: 600;
+    color: #fff;
+    background: #1ad2dc;
+    border: none; border-radius: 14px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    box-shadow: 0 0 24px rgba(26,210,220,.55);
+  }
+  #start:active { transform: scale(.96); }
+  #start:disabled { opacity: .4; cursor: default; }
+  #status { margin-top: 14px; font-size: 13px; opacity: .85; min-height: 1.2em; }
+  #pool {
+    position: fixed; top: 0; left: 0;
+    width: 1px; height: 1px;
+    overflow: hidden;
+    opacity: 0.05;
+    pointer-events: none;
+    z-index: 1;
+  }
+  #pool iframe {
+    width: 1px; height: 1px;
+    border: none;
+    display: block;
+  }
+</style>
+</head>
+<body>
+
+<div id="loader">
+  <div>Web Respring</div>
+  <button id="start" type="button">Start</button>
+  <div id="status">Press Start to respring. Nothing happens until you do.</div>
+  <div class="small" style="margin-top:16px">
+    Didn't work? Check if your iOS is supported, and DM me on Discord.
+  </div>
+  <div class="small" style="margin-top:8px">
+    Supported iOS versions: iOS 17.0+ (latest included)
+  </div>
+  <div class="small" style="margin-top:16px">
+    © 2026 <span class="me">neonmodder123</span> ·
+    Licensed under <a href="https://opensource.org/license/mit/" target="_blank" rel="noopener">MIT</a>.<br>
+    Modifying without credit is a violation of the license.
+  </div>
+</div>
+
+<div id="pool"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---- tuning ----
+  var POOL            = 6;    // how many churn contexts open concurrently
+  var ALLOC_MB        = 20;   // size of each throw-fast allocation
+  var ALLOCS_PER_TICK = 4;    // allocations per setInterval tick
+  var STAGGER_MS      = 10;   // gap between opening each context
+  var COOLDOWN_MS     = 15000;
+
+  var KEY = "webrespring:ts";
+  var pool   = document.getElementById("pool");
+  var btn    = document.getElementById("start");
+  var status = document.getElementById("status");
+
+  // Fresh load after a crash → cooldown is still warm → stay disarmed.
+  var last = 0;
+  try { last = Number(localStorage.getItem(KEY) || 0); } catch (e) {}
+  if (last && (Date.now() - last) < COOLDOWN_MS) {
+    btn.disabled = true;
+    status.textContent = "Resprung " + Math.round((Date.now() - last) / 1000) +
+                         "s ago — wait " + Math.ceil((COOLDOWN_MS - (Date.now() - last)) / 1000) +
+                         "s, or close the tab and reopen.";
+    return;
+  }
+
+  var inner = `
+<html><body style="margin:0;overflow:hidden">
+<script>
+const container = document.createElement('div');
+container.style.cssText = 'perspective:1px; perspective-origin:9999999% 9999999%;';
+document.body.appendChild(container);
+for (let i = 0; i < 500; i++) {
+  let d = document.createElement('div');
+  d.style.cssText = 'position:absolute;width:100vw;height:100vh;backdrop-filter:blur(100px);-webkit-backdrop-filter:blur(100px);transform:translate3d(100000px,100000px,' + i + 'px) rotateY(90deg);opacity:.99;';
+  container.appendChild(d);
+}
+setInterval(() => {
+  try { navigator.share({ title: 'R', text: 'R'.repeat(100000) }); } catch (e) {}
+  for (let k = 0; k < ${ALLOCS_PER_TICK}; k++) {
+    let x = new Uint8Array(1024 * 1024 * ${ALLOC_MB});
+    try { crypto.getRandomValues(x); } catch (e) {}
+  }
+}, 0);
+<\/script></body></html>
+`;
+
+  function spawn(isMain) {
+    var f = document.createElement("iframe");
+    f.setAttribute("sandbox", "allow-forms allow-modals allow-scripts allow-same-origin");
+    if (isMain) f.id = "respring-iframe";
+    f.srcdoc = inner;
+    pool.appendChild(f);
+  }
+
+  var armed = false;
+
+  btn.addEventListener("click", function () {
+    if (armed) return;
+    armed = true;
+    btn.disabled = true;
+    status.textContent = "Respringing…";
+
+    // Stamp BEFORE the crash, so a reload comes back locked.
+    try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {}
+
+    spawn(true);
+    for (var i = 1; i < POOL; i++) {
+      (function (idx) {
+        setTimeout(function () { spawn(false); }, idx * STAGGER_MS);
+      })(i);
+    }
+  });
+})();
+</script>
+</body>
+</html>
